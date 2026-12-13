@@ -1,4 +1,4 @@
-package com.timelux.hadhramaut.ui.screens
+package com.timelux.hadhramaut
 
 import android.Manifest
 import android.content.Intent
