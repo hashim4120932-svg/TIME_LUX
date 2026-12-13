@@ -1,8 +1,9 @@
-package com.timelux.hadhramaut
+package com.timelux.hadhramaut.ui.screens
 
 import android.Manifest
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.BatteryManager
 import android.os.Build
@@ -22,20 +23,28 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.core.content.ContextCompat
 import com.timelux.hadhramaut.alarm.HourlyChimeScheduler
 import com.timelux.hadhramaut.audio.HourlyChimeEngine
+import com.timelux.hadhramaut.audio.VoiceQueryHelper
 import com.timelux.hadhramaut.data.SettingsRepository
 import com.timelux.hadhramaut.data.TimeLuxSettings
 import com.timelux.hadhramaut.ui.screens.*
 import com.timelux.hadhramaut.ui.theme.TimeLuxTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.time.LocalTime
 
 class MainActivity : ComponentActivity() {
     private lateinit var repo: SettingsRepository
     private lateinit var chimeEngine: HourlyChimeEngine
+    private var voiceQueryHelper: VoiceQueryHelper? = null
 
     private val notifPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+
+    private val micPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { }
 
@@ -56,8 +65,19 @@ class MainActivity : ComponentActivity() {
             var currentTab by remember { mutableIntStateOf(0) }
             var isAodActive by remember { mutableStateOf(false) }
             var isDeskMode by remember { mutableStateOf(false) }
+            var voiceStatus by remember { mutableStateOf("") }
 
-            // Auto-Nightstand detection: Charging + Landscape
+            DisposableEffect(settings) {
+                voiceQueryHelper = VoiceQueryHelper(
+                    context = this@MainActivity,
+                    onTimeAsked = {
+                        chimeEngine.speakTime(LocalTime.now(), settings, isTest = true)
+                    },
+                    onStatus = { voiceStatus = it }
+                )
+                onDispose { voiceQueryHelper?.destroy() }
+            }
+
             LaunchedEffect(settings.autoNightstandMode) {
                 while (true) {
                     if (settings.autoNightstandMode && isCharging() && isLandscape()) {
@@ -67,7 +87,6 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            // Keep screen on when in Desk or AOD mode
             LaunchedEffect(isDeskMode, isAodActive) {
                 if (isDeskMode || isAodActive) {
                     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -77,7 +96,7 @@ class MainActivity : ComponentActivity() {
             }
 
             LaunchedEffect(Unit) {
-                delay(2200)
+                delay(2000)
                 showSplash = false
             }
 
@@ -135,6 +154,18 @@ class MainActivity : ComponentActivity() {
                                     when (tab) {
                                         0 -> MainClockScreen(
                                             settings = settings,
+                                            voiceStatus = voiceStatus,
+                                            onAskTimeVoice = {
+                                                val granted = ContextCompat.checkSelfPermission(
+                                                    this@MainActivity,
+                                                    Manifest.permission.RECORD_AUDIO
+                                                ) == PackageManager.PERMISSION_GRANTED
+                                                if (!granted) {
+                                                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                                } else {
+                                                    voiceQueryHelper?.startListening(settings.isArabic)
+                                                }
+                                            },
                                             onOpenAod = { isAodActive = true },
                                             onOpenDesk = { isDeskMode = true },
                                             onToggleTheme = { scope.launch { repo.setDarkTheme(!settings.isDarkTheme) } },
@@ -172,6 +203,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        voiceQueryHelper?.destroy()
         chimeEngine.shutdown()
         super.onDestroy()
     }
