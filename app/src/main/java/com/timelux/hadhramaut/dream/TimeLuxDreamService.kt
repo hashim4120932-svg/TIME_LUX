@@ -1,16 +1,41 @@
 package com.timelux.hadhramaut.dream
 
+import android.graphics.Color
+import android.os.Handler
+import android.os.Looper
 import android.service.dreams.DreamService
 import android.view.Gravity
+import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
-import kotlinx.coroutines.*
-import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 class TimeLuxDreamService : DreamService() {
-    private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+    private val handler = Handler(Looper.getMainLooper())
+    private var rootLayout: LinearLayout? = null
+    private var clockView: TextView? = null
+    private var dateView: TextView? = null
+    private var step = 0
+
+    private val ticker = object : Runnable {
+        override fun run() {
+            val now = Date()
+            val timeFmt = SimpleDateFormat("hh:mm a", Locale("ar"))
+            val dateFmt = SimpleDateFormat("EEEE • dd MMMM", Locale("ar"))
+            clockView?.text = timeFmt.format(now)
+            dateView?.text = dateFmt.format(now)
+
+            if (step % 30 == 0) {
+                val shift = ((step / 30) % 5 - 2) * 10f
+                rootLayout?.translationX = shift
+                rootLayout?.translationY = -shift
+            }
+            step++
+            handler.postDelayed(this, 1000L)
+        }
+    }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
@@ -21,7 +46,11 @@ class TimeLuxDreamService : DreamService() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setBackgroundColor(android.graphics.Color.BLACK)
+            setBackgroundColor(Color.BLACK)
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
         }
         val brand = TextView(this).apply {
             text = "TIME LUX"
@@ -30,8 +59,8 @@ class TimeLuxDreamService : DreamService() {
             gravity = Gravity.CENTER
         }
         val clock = TextView(this).apply {
-            textSize = 68f
-            setTextColor(0xFFEAEAEA.toInt())
+            textSize = 64f
+            setTextColor(0xFFFFFFFF.toInt())
             gravity = Gravity.CENTER
         }
         val date = TextView(this).apply {
@@ -39,30 +68,24 @@ class TimeLuxDreamService : DreamService() {
             setTextColor(0xFF94A3B8.toInt())
             gravity = Gravity.CENTER
         }
+
         root.addView(brand)
         root.addView(clock)
         root.addView(date)
-        setContentView(root)
 
-        scope.launch {
-            var step = 0
-            while (isActive) {
-                val now = LocalDateTime.now()
-                clock.text = now.format(DateTimeFormatter.ofPattern("hh:mm a", Locale("ar")))
-                date.text = now.format(DateTimeFormatter.ofPattern("EEEE • dd MMMM", Locale("ar")))
-                if (step % 30 == 0) {
-                    val shift = ((step / 30) % 5 - 2) * 8f
-                    root.translationX = shift
-                    root.translationY = -shift
-                }
-                step++
-                delay(1000)
-            }
-        }
+        rootLayout = root
+        clockView = clock
+        dateView = date
+        setContentView(root)
     }
 
-    override fun onDetachedFromWindow() {
-        scope.cancel()
-        super.onDetachedFromWindow()
+    override fun onDreamingStarted() {
+        super.onDreamingStarted()
+        handler.post(ticker)
+    }
+
+    override fun onDreamingStopped() {
+        handler.removeCallbacks(ticker)
+        super.onDreamingStopped()
     }
 }
