@@ -1,0 +1,2 @@
+-keep class com.timelux.hadhramaut.model.** { *; }
+-keep class com.timelux.hadhramaut.alarm.** { *; }
