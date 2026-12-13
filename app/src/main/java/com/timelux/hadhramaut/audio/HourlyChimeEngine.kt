@@ -18,7 +18,6 @@ import java.util.Locale
 
 class HourlyChimeEngine(private val context: Context) {
     private var tts: TextToSpeech? = null
-    private var isReady = false
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
     fun speakTime(
@@ -30,7 +29,6 @@ class HourlyChimeEngine(private val context: Context) {
         val text = buildNaturalAnnouncement(time, settings.chimeVoiceArabic, settings.speakFullTime, isTest)
         val locale = if (settings.chimeVoiceArabic) Locale("ar") else Locale.US
 
-        // Play optional pre-chime tone on Alarm stream
         if (settings.chimeTone != ChimeTone.NONE) {
             playChimeTone(settings.chimeTone, settings.chimeVolume)
         }
@@ -45,13 +43,14 @@ class HourlyChimeEngine(private val context: Context) {
             .build()
         audioManager.requestAudioFocus(focusReq)
 
+        tts?.stop()
+        tts?.shutdown()
         tts = TextToSpeech(context.applicationContext) { status ->
             if (status == TextToSpeech.SUCCESS) {
-                isReady = true
                 tts?.language = locale
                 selectPreferredVoice(locale, settings.chimeVoiceGender)
-                tts?.setSpeechRate(0.95f)
-                tts?.setPitch(if (settings.chimeVoiceGender == VoiceGender.FEMALE) 1.05f else 0.90f)
+                tts?.setSpeechRate(if (settings.chimeVoiceGender == VoiceGender.MALE) 0.92f else 0.96f)
+                tts?.setPitch(if (settings.chimeVoiceGender == VoiceGender.FEMALE) 1.08f else 0.72f)
 
                 val params = Bundle().apply {
                     putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_ALARM)
@@ -71,7 +70,7 @@ class HourlyChimeEngine(private val context: Context) {
                     }
                 })
 
-                val delayMs = if (settings.chimeTone != ChimeTone.NONE) 650L else 50L
+                val delayMs = if (settings.chimeTone != ChimeTone.NONE) 600L else 50L
                 CoroutineScope(Dispatchers.Main).launch {
                     delay(delayMs)
                     tts?.speak(text, TextToSpeech.QUEUE_FLUSH, params, "timelux_chime_${System.currentTimeMillis()}")
@@ -89,16 +88,29 @@ class HourlyChimeEngine(private val context: Context) {
             it.locale.language == locale.language && !it.isNetworkConnectionRequired
         }.ifEmpty {
             voices.filter { it.locale.language == locale.language }
-        }
-        val chosen: Voice? = when (gender) {
+        }.sortedBy { it.name }
+
+        if (langMatch.isEmpty()) return
+
+        val chosen: Voice = when (gender) {
             VoiceGender.FEMALE -> langMatch.firstOrNull {
-                it.name.contains("female", true) || it.name.contains("-f-", true) || it.name.contains("sfg", true)
-            }
+                it.name.contains("female", true) ||
+                    it.name.contains("-f-", true) ||
+                    it.name.contains("sfg", true) ||
+                    it.name.contains("arc", true) ||
+                    it.name.contains("arz", true)
+            } ?: langMatch.first()
+
             VoiceGender.MALE -> langMatch.firstOrNull {
-                it.name.contains("male", true) || it.name.contains("-m-", true) || it.name.contains("smg", true)
-            }
+                it.name.contains("male", true) ||
+                    it.name.contains("-m-", true) ||
+                    it.name.contains("smg", true) ||
+                    it.name.contains("ard", true) ||
+                    it.name.contains("are", true) ||
+                    it.name.contains("arm", true)
+            } ?: langMatch.last()
         }
-        chosen?.let { tts?.voice = it }
+        tts?.voice = chosen
     }
 
     private fun playChimeTone(tone: ChimeTone, volume: Float) {
